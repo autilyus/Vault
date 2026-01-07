@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Vault</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#0d1117" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+
+  <!-- Argon2 (WASM) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/argon2-browser/1.18.0/argon2-bundled.min.js"></script>
+
+  <style>
+    :root{
+      --bg:#0d1117; --panel:#161b22; --panel2:#0b1220; --bd:#30363d;
+      --txt:#c9d1d9; --muted:#8b949e; --blue:#1f6feb; --green:#238636; --red:#da3633;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+    a{color:#79c0ff}
+    .wrap{max-width:1100px;margin:0 auto;padding:18px}
+    .top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+    .brand{display:flex;gap:10px;align-items:center}
+    .dot{width:10px;height:10px;border-radius:99px;background:#2ea043;box-shadow:0 0 0 3px rgba(46,160,67,.15)}
+    .card{background:var(--panel);border:1px solid var(--bd);border-radius:14px;padding:14px}
+    .grid{display:grid;grid-template-columns:360px 1fr;gap:14px;margin-top:14px}
+    @media (max-width:900px){.grid{grid-template-columns:1fr}}
+    input,textarea,select{
+      width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--bd);
+      background:#010409;color:#79c0ff;outline:none
+    }
+    textarea{min-height:110px;resize:vertical}
+    label{font-size:12px;color:var(--muted)}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    @media (max-width:520px){.row{grid-template-columns:1fr}}
+    button{
+      border:0;border-radius:10px;padding:10px 12px;font-weight:700;cursor:pointer;
+      transition:transform .05s,opacity .2s; user-select:none
+    }
+    button:active{transform:translateY(1px)}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    .btnBlue{background:var(--blue);color:white}
+    .btnGreen{background:var(--green);color:white}
+    .btnRed{background:var(--red);color:white}
+    .btnGray{background:var(--bd);color:white}
+    .muted{color:var(--muted);font-size:12px;line-height:1.35}
+    .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--bd);
+      border-radius:999px;background:var(--panel2);font-size:12px}
+    .list{margin-top:10px;border:1px solid var(--bd);border-radius:12px;overflow:hidden}
+    .item{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:10px 12px;background:#010409;border-top:1px solid var(--bd)}
+    .item:first-child{border-top:0}
+    .itemLeft{min-width:0}
+    .title{font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .actions{display:flex;gap:8px;flex-wrap:wrap}
+    .actions button{padding:8px 10px;border-radius:10px}
+    .hidden{display:none !important}
+    .warn{margin-top:10px;border:1px solid #d29922;background:rgba(210,153,34,.08);padding:10px 12px;border-radius:12px;font-size:12px}
+    .ok{border-color:#2ea043;background:rgba(46,160,67,.08)}
+    .bad{border-color:#da3633;background:rgba(218,54,51,.08)}
+    .modalBack{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:18px;z-index:9999}
+    .modal{max-width:520px;width:100%;background:var(--panel);border:1px solid var(--bd);border-radius:14px;padding:14px}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:12px}
+  </style>
+</head>
+
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="brand">
+      <span class="dot" id="statusDot"></span>
+      <div>
+        <div style="font-weight:900;font-size:18px">Vault</div>
+        <div class="muted">Client-side • AES-GCM (WebCrypto) • Argon2 (WASM) • IndexedDB • PWA</div>
+      </div>
+    </div>
+
+    <div class="pill">
+      <span id="stateText">Kilitli</span>
+      <span class="muted" id="idleText">•</span>
+      <button class="btnGray" id="btnInstall" style="display:none">Yükle</button>
+      <button class="btnRed" id="btnLock" disabled>Kilitle</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- LEFT -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
+        <div>
+          <div style="font-weight:900">Kasayı Aç</div>
+          <div class="muted">Master parola ile anahtar türetilir (Argon2). Veri cihazında şifreli durur.</div>
+        </div>
+      </div>
+
+      <div style="margin-top:10px">
+        <label>Master Password</label>
+        <input id="masterPw" type="password" placeholder="Uzun bir parola..." autocomplete="off" />
+      </div>
+
+      <div class="row">
+        <div>
+          <label>Argon2 memory (KiB)</label>
+          <input id="aMem" type="number" min="16384" max="262144" step="8192" value="65536" />
+        </div>
+        <div>
+          <label>Argon2 time</label>
+          <input id="aTime" type="number" min="1" max="10" step="1" value="3" />
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label>Auto-lock (dk)</label>
+          <input id="autoLockMin" type="number" min="1" max="240" step="1" value="5" />
+        </div>
+        <div>
+          <label>Kopya panosu temizle (sn)</label>
+          <input id="clipClearSec" type="number" min="0" max="300" step="5" value="30" />
+        </div>
+      </div>
+
+      <div class="row">
+        <button class="btnBlue" id="btnUnlock">Aç</button>
+        <button class="btnGray" id="btnInit">İlk Kurulum</button>
+      </div>
+
+      <div id="msg" class="warn hidden"></div>
+
+      <div class="warn" style="margin-top:12px">
+        <div style="font-weight:800;margin-bottom:4px">Not</div>
+        <div class="muted">
+          Bu vault <b>backend kullanmaz</b>. Güvenlik master parolanın gücüne bağlı.
+          Kaynak kodu gizlemek mümkün değildir; veri yine de şifreli saklanır.
+        </div>
+      </div>
+
+      <div class="section" style="margin-top:14px;padding-top:10px;border-top:1px solid var(--bd)">
+        <div style="font-weight:900">Yedek / Taşıma</div>
+        <div class="muted">Export: şifreli vault dosyası. Import: aynı cihaz veya başka cihaz.</div>
+        <div class="row" style="margin-top:8px">
+          <button class="btnGray" id="btnExport" disabled>Export</button>
+          <button class="btnGray" id="btnImport" disabled>Import</button>
+        </div>
+        <input class="hidden" id="importFile" type="file" accept="application/json,.json" />
+      </div>
+    </div>
+
+    <!-- RIGHT -->
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center">
+        <div>
+          <div style="font-weight:900">Kayıtlar</div>
+          <div class="muted">Arama, ekleme, düzenleme, silme. Hepsi IndexedDB’de şifreli.</div>
+        </div>
+        <div class="actions">
+          <input id="q" placeholder="Ara (site/kullanıcı/not)..." style="width:260px;max-width:100%" />
+          <button class="btnGreen" id="btnNew" disabled>Yeni</button>
+        </div>
+      </div>
+
+      <div class="list" id="list"></div>
+
+      <div class="muted" style="margin-top:10px">
+        İpucu: “Kopyala” butonları panoya yazar; istersen otomatik temizleme süresi ayarlanır.
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- EDIT MODAL -->
+<div id="modalBack" class="modalBack hidden" aria-hidden="true">
+  <div class="modal">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">
+      <div style="font-weight:900" id="modalTitle">Yeni Kayıt</div>
+      <button class="btnGray" id="btnClose">Kapat</button>
+    </div>
+
+    <div class="row" style="margin-top:10px">
+      <div>
+        <label>Site / Başlık</label>
+        <input id="fSite" placeholder="Örn: gmail.com" />
+      </div>
+      <div>
+        <label>Kullanıcı</label>
+        <input id="fUser" placeholder="Örn: gus@example.com" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div>
+        <label>Şifre</label>
+        <input id="fPass" type="password" placeholder="••••••••" />
+        <div class="actions" style="margin-top:6px">
+          <button class="btnGray" id="btnGenPass">Üret</button>
+          <button class="btnGray" id="btnTogglePass">Göster</button>
+          <button class="btnBlue" id="btnCopyPass">Kopyala</button>
+        </div>
+      </div>
+      <div>
+        <label>Not</label>
+        <textarea id="fNote" placeholder="Notlar..."></textarea>
+      </div>
+    </div>
+
+    <div class="row">
+      <button class="btnBlue" id="btnSave">Kaydet</button>
+      <button class="btnRed" id="btnDelete" style="display:none">Sil</button>
+    </div>
+
+    <div class="muted mono" id="metaLine" style="margin-top:10px"></div>
+  </div>
+</div>
+
+<script>
+/* ================================
+   Vault Core: IndexedDB + WebCrypto
+   ================================ */
+
+const $ = (id)=>document.getElementById(id);
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+function u8ToB64(u8){ let s=''; u8.forEach(b=>s+=String.fromCharCode(b)); return btoa(s); }
+function b64ToU8(b64){ const s=atob(b64); const u8=new Uint8Array(s.length); for(let i=0;i<s.length;i++) u8[i]=s.charCodeAt(i); return u8; }
+function now(){ return Date.now(); }
+function clampInt(n,min,max,f){ const x=Number(n); if(!Number.isFinite(x)) return f; return Math.max(min, Math.min(max, Math.floor(x))); }
+
+const DB_NAME = "vault_db_v1";
+const STORE = "entries";
+const META_KEY = "__meta__"; // store meta record with id="__meta__"
+
+let db = null;
+let vaultKey = null;       // CryptoKey (AES-GCM)
+let vaultMeta = null;      // { salt, aMem, aTime, createdAt }
+let unlocked = false;
+
+let idleTimer = null;
+let idleLeftSec = 0;
+let idleTick = null;
+
+function setMsg(text, kind="warn"){
+  const el = $("msg");
+  el.className = "warn " + (kind==="ok"?"ok":kind==="bad"?"bad":"");
+  el.textContent = text;
+  el.classList.toggle("hidden", !text);
+}
+
+function setState(isUnlocked){
+  unlocked = isUnlocked;
+  $("stateText").textContent = isUnlocked ? "Açık" : "Kilitli";
+  $("statusDot").style.background = isUnlocked ? "#2ea043" : "#da3633";
+  $("btnLock").disabled = !isUnlocked;
+  $("btnNew").disabled = !isUnlocked;
+  $("btnExport").disabled = !isUnlocked;
+  $("btnImport").disabled = !isUnlocked;
+  $("btnUnlock").disabled = false;
+  if(!isUnlocked){
+    vaultKey = null;
+    renderList([]);
+  }
+}
+
+function bumpIdle(){
+  if(!unlocked) return;
+  const mins = clampInt($("autoLockMin").value, 1, 240, 5);
+  idleLeftSec = mins * 60;
+
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(()=> lockVault("Otomatik kilit (idle)."), mins*60*1000);
+
+  clearInterval(idleTick);
+  idleTick = setInterval(()=>{
+    if(!unlocked){ clearInterval(idleTick); return; }
+    idleLeftSec = Math.max(0, idleLeftSec-1);
+    const m = String(Math.floor(idleLeftSec/60)).padStart(2,'0');
+    const s = String(idleLeftSec%60).padStart(2,'0');
+    $("idleText").textContent = `Auto-lock: ${m}:${s}`;
+  }, 1000);
+}
+
+["mousemove","keydown","click","touchstart"].forEach(ev=>{
+  document.addEventListener(ev, ()=> bumpIdle(), {passive:true});
+});
+
+/* ---------- PWA install prompt ---------- */
+let deferredPrompt = null;
+window.addEventListener("beforeinstallprompt", (e)=>{
+  e.preventDefault();
+  deferredPrompt = e;
+  $("btnInstall").style.display = "inline-block";
+});
+$("btnInstall").addEventListener("click", async ()=>{
+  if(!deferredPrompt) return;
+  deferredPrompt.prompt();
+  deferredPrompt = null;
+  $("btnInstall").style.display = "none";
+});
+
+/* ---------- Service Worker register ---------- */
+(async ()=>{
+  try{
+    if("serviceWorker" in navigator){
+      await navigator.serviceWorker.register("./sw.js");
+    }
+  }catch(_){}
+})();
+
+/* ---------- IndexedDB ---------- */
+function openDB(){
+  return new Promise((resolve,reject)=>{
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = ()=>{
+      const db = req.result;
+      const store = db.createObjectStore(STORE, { keyPath: "id" });
+      store.createIndex("by_updatedAt", "updatedAt", { unique:false });
+    };
+    req.onsuccess = ()=> resolve(req.result);
+    req.onerror = ()=> reject(req.error);
+  });
+}
+
+function tx(mode){
+  const t = db.transaction(STORE, mode);
+  return t.objectStore(STORE);
+}
+
+async function dbGet(id){
+  return new Promise((resolve,reject)=>{
+    const r = tx("readonly").get(id);
+    r.onsuccess = ()=> resolve(r.result || null);
+    r.onerror = ()=> reject(r.error);
+  });
+}
+
+async function dbPut(obj){
+  return new Promise((resolve,reject)=>{
+    const r = tx("readwrite").put(obj);
+    r.onsuccess = ()=> resolve(true);
+    r.onerror = ()=> reject(r.error);
+  });
+}
+
+async function dbDel(id){
+  return new Promise((resolve,reject)=>{
+    const r = tx("readwrite").delete(id);
+    r.onsuccess = ()=> resolve(true);
+    r.onerror = ()=> reject(r.error);
+  });
+}
+
+async function dbAll(){
+  return new Promise((resolve,reject)=>{
+    const r = tx("readonly").getAll();
+    r.onsuccess = ()=> resolve(r.result || []);
+    r.onerror = ()=> reject(r.error);
+  });
+}
+
+/* ---------- Crypto: Argon2 (WASM) + AES-GCM ---------- */
+async function deriveVaultKey(password, saltU8, aTime, aMem){
+  const res = await argon2.hash({
+    pass: password,
+    salt: saltU8,
+    time: aTime,
+    mem: aMem,
+    hashLen: 32,
+    parallelism: 1,
+    type: argon2.ArgonType.Argon2i,
+    distPath: "https://cdnjs.cloudflare.com/ajax/libs/argon2-browser/1.18.0/"
+  });
+  return crypto.subtle.importKey("raw", res.hash, {name:"AES-GCM"}, false, ["encrypt","decrypt"]);
+}
+
+async function encryptJSON(key, obj){
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const plain = enc.encode(JSON.stringify(obj));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, plain));
+  return { iv: u8ToB64(iv), ct: u8ToB64(ct) };
+}
+
+async function decryptJSON(key, payload){
+  const iv = b64ToU8(payload.iv);
+  const ct = b64ToU8(payload.ct);
+  const plainBuf = await crypto.subtle.decrypt({name:"AES-GCM", iv}, key, ct);
+  return JSON.parse(dec.decode(new Uint8Array(plainBuf)));
+}
+
+/* ---------- Vault meta ---------- */
+async function loadMeta(){
+  const metaRec = await dbGet(META_KEY);
+  return metaRec ? metaRec.meta : null;
+}
+
+async function saveMeta(meta){
+  await dbPut({ id: META_KEY, meta, updatedAt: now() });
+}
+
+/* ---------- UI list ---------- */
+function renderList(items){
+  const el = $("list");
+  el.innerHTML = "";
+  if(!items.length){
+    el.innerHTML = `<div class="item"><div class="muted">Kayıt yok.</div></div>`;
+    return;
+  }
+
+  for(const it of items){
+    const row = document.createElement("div");
+    row.className = "item";
+    const left = document.createElement("div");
+    left.className = "itemLeft";
+
+    const t = document.createElement("div");
+    t.className = "title";
+    t.textContent = it.site || "(Başlıksız)";
+
+    const s = document.createElement("div");
+    s.className = "sub";
+    s.textContent = (it.username || "") + (it.note ? " • not" : "");
+
+    left.appendChild(t); left.appendChild(s);
+
+    const act = document.createElement("div");
+    act.className = "actions";
+    const bOpen = document.createElement("button");
+    bOpen.className = "btnBlue";
+    bOpen.textContent = "Aç";
+    bOpen.onclick = ()=> openEdit(it.id);
+
+    act.appendChild(bOpen);
+
+    row.appendChild(left);
+    row.appendChild(act);
+    el.appendChild(row);
+  }
+}
+
+/* ---------- Vault operations ---------- */
+async function unlockVault(){
+  setMsg("");
+  const pw = $("masterPw").value;
+  if(!pw || pw.length < 10) return setMsg("Master parola çok kısa (en az 10).", "bad");
+
+  const aMem = clampInt($("aMem").value, 16384, 262144, 65536);
+  const aTime = clampInt($("aTime").value, 1, 10, 3);
+
+  try{
+    $("btnUnlock").disabled = true;
+
+    // meta varsa onu kullan (salt/param)
+    vaultMeta = await loadMeta();
+    if(!vaultMeta){
+      return setMsg("Vault kurulmamış. 'İlk Kurulum' yap.", "bad");
+    }
+
+    const salt = b64ToU8(vaultMeta.salt);
+    const key = await deriveVaultKey(pw, salt, vaultMeta.aTime, vaultMeta.aMem);
+    // doğrulama: meta'da küçük bir test alanı yok; bu yüzden bir kayıt varsa decrypt dene
+    // basit doğrulama: meta içinde 'check' alanı şifreli saklanabilir; burada ilk kurulumda ekleyeceğiz.
+    const checkRec = await dbGet("__check__");
+    if(!checkRec) return setMsg("Vault veri yapısı eksik. 'İlk Kurulum' tekrar.", "bad");
+
+    const check = await decryptJSON(key, checkRec.payload);
+    if(check !== "ok") throw new Error("BadPassword");
+
+    vaultKey = key;
+    setState(true);
+    bumpIdle();
+    await refreshList();
+    setMsg("Vault açıldı.", "ok");
+  }catch(e){
+    setState(false);
+    setMsg("Açılamadı: parola yanlış veya veri bozuk.", "bad");
+  }finally{
+    $("btnUnlock").disabled = false;
+  }
+}
+
+async function initVault(){
+  setMsg("");
+  const pw = $("masterPw").value;
+  if(!pw || pw.length < 10) return setMsg("Master parola çok kısa (en az 10).", "bad");
+
+  // Eğer vault zaten varsa: kullanıcıyı uyar
+  const existing = await loadMeta();
+  if(existing){
+    // mevcut vault'u silmiyoruz; kullanıcı isterse manuel temizler
+    return setMsg("Vault zaten var. Kurulum tekrar yapılmaz. Parolayı unutursan veri kurtarılamaz.", "bad");
+  }
+
+  const aMem = clampInt($("aMem").value, 16384, 262144, 65536);
+  const aTime = clampInt($("aTime").value, 1, 10, 3);
+
+  try{
+    $("btnInit").disabled = true;
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const key = await deriveVaultKey(pw, salt, aTime, aMem);
+
+    const meta = { v:1, salt: u8ToB64(salt), aMem, aTime, createdAt: now() };
+    await saveMeta(meta);
+
+    // password doğrulama için check kaydı
+    const payload = await encryptJSON(key, "ok");
+    await dbPut({ id:"__check__", payload, updatedAt: now() });
+
+    vaultMeta = meta;
+    vaultKey = key;
+    setState(true);
+    bumpIdle();
+    await refreshList();
+    setMsg("Kurulum tamam. Vault açıldı.", "ok");
+  }catch(e){
+    setState(false);
+    setMsg("Kurulum hatası.", "bad");
+  }finally{
+    $("btnInit").disabled = false;
+  }
+}
+
+function lockVault(reason="Kilitlendi."){
+  setState(false);
+  $("idleText").textContent = "•";
+  clearTimeout(idleTimer); clearInterval(idleTick);
+  setMsg(reason, "warn");
+}
+
+async function refreshList(){
+  if(!unlocked) return;
+  const all = await dbAll();
+  const entries = all.filter(x=>x.id !== META_KEY && x.id !== "__check__");
+  const decrypted = [];
+  for(const rec of entries){
+    try{
+      const obj = await decryptJSON(vaultKey, rec.payload);
+      decrypted.push({ id: rec.id, ...obj, updatedAt: rec.updatedAt });
+    }catch(_){}
+  }
+  decrypted.sort((a,b)=> (b.updatedAt||0)-(a.updatedAt||0));
+  applySearchAndRender(decrypted);
+  window.__cacheList = decrypted;
+}
+
+function applySearchAndRender(list){
+  const q = ($("q").value || "").trim().toLowerCase();
+  if(!q) return renderList(list);
+  const filtered = list.filter(x =>
+    (x.site||"").toLowerCase().includes(q) ||
+    (x.username||"").toLowerCase().includes(q) ||
+    (x.note||"").toLowerCase().includes(q)
+  );
+  renderList(filtered);
+}
+
+/* ---------- Modal (Create/Edit) ---------- */
+let editingId = null;
+
+function openModal(){
+  $("modalBack").classList.remove("hidden");
+  $("modalBack").setAttribute("aria-hidden","false");
+}
+function closeModal(){
+  $("modalBack").classList.add("hidden");
+  $("modalBack").setAttribute("aria-hidden","true");
+  editingId = null;
+}
+
+function genPassword(len=24){
+  const lower="abcdefghijklmnopqrstuvwxyz",upper="ABCDEFGHIJKLMNOPQRSTUVWXYZ",digits="0123456789",sym="!@#$%^&*()-_=+[]{};:,.?/<>~";
+  const all=lower+upper+digits+sym;
+  const bytes=crypto.getRandomValues(new Uint8Array(len));
+  let out="";
+  const must=[
+    lower[crypto.getRandomValues(new Uint8Array(1))[0]%lower.length],
+    upper[crypto.getRandomValues(new Uint8Array(1))[0]%upper.length],
+    digits[crypto.getRandomValues(new Uint8Array(1))[0]%digits.length],
+    sym[crypto.getRandomValues(new Uint8Array(1))[0]%sym.length],
+  ];
+  for(let i=0;i<len;i++) out += all[bytes[i]%all.length];
+  out = must.join("") + out.slice(4);
+  const arr=out.split("");
+  for(let i=arr.length-1;i>0;i--){const j=crypto.getRandomValues(new Uint8Array(1))[0]%(i+1); [arr[i],arr[j]]=[arr[j],arr[i]];}
+  return arr.join("");
+}
+
+async function clipWrite(text){
+  try{
+    await navigator.clipboard.writeText(text);
+    const sec = clampInt($("clipClearSec").value, 0, 300, 30);
+    if(sec > 0){
+      setTimeout(async ()=>{ try{ await navigator.clipboard.writeText(""); }catch(_){} }, sec*1000);
+    }
+  }catch(_){}
+}
+
+async function openEdit(id){
+  if(!unlocked) return;
+  const rec = await dbGet(id);
+  if(!rec) return;
+  const obj = await decryptJSON(vaultKey, rec.payload);
+
+  editingId = id;
+  $("modalTitle").textContent = "Kayıt Düzenle";
+  $("fSite").value = obj.site || "";
+  $("fUser").value = obj.username || "";
+  $("fPass").value = obj.password || "";
+  $("fNote").value = obj.note || "";
+  $("btnDelete").style.display = "inline-block";
+  $("metaLine").textContent = `id=${id} • updatedAt=${new Date(rec.updatedAt).toLocaleString("tr-TR")}`;
+  openModal();
+}
+
+function newEntry(){
+  editingId = null;
+  $("modalTitle").textContent = "Yeni Kayıt";
+  $("fSite").value = "";
+  $("fUser").value = "";
+  $("fPass").value = "";
+  $("fNote").value = "";
+  $("btnDelete").style.display = "none";
+  $("metaLine").textContent = "";
+  openModal();
+}
+
+function uuid(){
+  // basit id
+  return "id-" + crypto.getRandomValues(new Uint32Array(4)).join("-");
+}
+
+async function saveEntry(){
+  if(!unlocked) return;
+  const site = $("fSite").value.trim();
+  const username = $("fUser").value.trim();
+  const password = $("fPass").value;
+  const note = $("fNote").value;
+
+  if(!site && !username && !password && !note) return;
+
+  const obj = { site, username, password, note };
+  const payload = await encryptJSON(vaultKey, obj);
+  const id = editingId || uuid();
+  await dbPut({ id, payload, updatedAt: now() });
+  closeModal();
+  await refreshList();
+}
+
+async function deleteEntry(){
+  if(!unlocked || !editingId) return;
+  const ok = confirm("Silinsin mi?");
+  if(!ok) return;
+  await dbDel(editingId);
+  closeModal();
+  await refreshList();
+}
+
+/* ---------- Export / Import ---------- */
+async function exportVault(){
+  if(!unlocked) return;
+  const all = await dbAll();
+  // tamamen şifreli export: meta + tüm payloadlar
+  const out = {
+    type: "vault-export",
+    v: 1,
+    exportedAt: now(),
+    meta: await loadMeta(),
+    records: all.filter(x=>x.id !== META_KEY).map(x=>({ id:x.id, payload:x.payload, updatedAt:x.updatedAt }))
+  };
+  const blob = new Blob([JSON.stringify(out)], {type:"application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `vault-export-${new Date().toISOString().slice(0,10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function importVault(file){
+  if(!file) return;
+  const text = await file.text();
+  let obj = null;
+  try{ obj = JSON.parse(text); }catch{ return setMsg("Import dosyası geçersiz.", "bad"); }
+  if(!obj || obj.type !== "vault-export" || !obj.meta || !Array.isArray(obj.records)) return setMsg("Import formatı yanlış.", "bad");
+
+  // mevcut meta yoksa yaz; varsa uyuşmazsa engelle
+  const curMeta = await loadMeta();
+  if(curMeta){
+    // farklı vault meta ise karışmasın
+    const same = curMeta.salt === obj.meta.salt && curMeta.aMem === obj.meta.aMem && curMeta.aTime === obj.meta.aTime;
+    if(!same) return setMsg("Bu export farklı bir vault kurulumuna ait. Aynı master parolayı ve meta'yı gerektirir.", "bad");
+  }else{
+    await saveMeta(obj.meta);
+  }
+
+  // records yaz
+  for(const r of obj.records){
+    await dbPut({ id:r.id, payload:r.payload, updatedAt:r.updatedAt || now() });
+  }
+  setMsg("Import tamam. Şimdi 'Aç' ile vault'u aç.", "ok");
+}
+
+/* ---------- Events ---------- */
+$("btnUnlock").addEventListener("click", unlockVault);
+$("btnInit").addEventListener("click", initVault);
+$("btnLock").addEventListener("click", ()=> lockVault("Kilitlendi."));
+$("btnNew").addEventListener("click", newEntry);
+$("btnClose").addEventListener("click", closeModal);
+$("modalBack").addEventListener("click", (e)=>{ if(e.target === $("modalBack")) closeModal(); });
+
+$("btnSave").addEventListener("click", saveEntry);
+$("btnDelete").addEventListener("click", deleteEntry);
+
+$("btnGenPass").addEventListener("click", ()=>{ $("fPass").value = genPassword(24); });
+$("btnTogglePass").addEventListener("click", ()=>{
+  const el = $("fPass");
+  el.type = el.type === "password" ? "text" : "password";
+  $("btnTogglePass").textContent = el.type === "password" ? "Göster" : "Gizle";
+});
+$("btnCopyPass").addEventListener("click", async ()=>{ await clipWrite($("fPass").value); });
+
+$("q").addEventListener("input", ()=>{ applySearchAndRender(window.__cacheList || []); });
+
+$("btnExport").addEventListener("click", exportVault);
+$("btnImport").addEventListener("click", ()=> $("importFile").click());
+$("importFile").addEventListener("change", async (e)=>{
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  await importVault(f);
+});
+
+/* ---------- Boot ---------- */
+(async ()=>{
+  db = await openDB();
+  setState(false);
+
+  // Eğer meta varsa "kurulu" say
+  const meta = await loadMeta();
+  if(meta){
+    setMsg("Vault kurulu. Master parolanı girip 'Aç' de.", "ok");
+  }else{
+    setMsg("İlk kez kullanıyorsan 'İlk Kurulum' yap.", "warn");
+  }
+})();
+</script>
+</body>
+</html>

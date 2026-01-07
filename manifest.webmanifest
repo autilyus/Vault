@@ -1,0 +1,12 @@
+{
+  "name": "Vault",
+  "short_name": "Vault",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1117",
+  "theme_color": "#0d1117",
+  "icons": [
+    { "src": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAArklEQVR4nO3YMQqAMAwF0X9o3kIu4Qv0UQy0bQ2h0p6mYw1lHk8y8wS2k0k8mJcQAAAAAAAAAAANw2c9r6c8b1o0m8bqk3wz1wJm8z0QmZ9h8m6b0gqg0c7bV5y1m6m6b0gqg0c7bV5y1m6m6b0gqg0c7bV5y1m6m6b0gqg0c7bV5wAAAAAAAAAAAHwH7u0B4mH7nCkAAAAASUVORK5CYII=", "sizes": "64x64", "type": "image/png" }
+  ]
+}
